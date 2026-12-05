@@ -17,7 +17,20 @@
           </div>
           <div>
             {{ form.class_time.label }}
-            {{ form.class_time(type="time") }}
+            {# 到課時間以 15 分鐘為間隔(REQ-058)；用下拉選單而非原生時間欄位，因 iOS Safari 會忽略 step 屬性。
+               既有紀錄若不是 15 分鐘整點(例如 10:07)，仍保留原值作為選項，避免編輯時被迫更動。 #}
+            {% set current_time = form.class_time._value() %}
+            {% set time_slots = [] %}
+            {% for h in range(24) %}{% for m in [0, 15, 30, 45] %}{% set _ = time_slots.append('%02d:%02d' % (h, m)) %}{% endfor %}{% endfor %}
+            <select id="{{ form.class_time.id }}" name="{{ form.class_time.name }}">
+              <option value="">請選擇到課時間</option>
+              {% if current_time and current_time not in time_slots %}
+                <option value="{{ current_time }}" selected>{{ current_time }}</option>
+              {% endif %}
+              {% for slot in time_slots %}
+                <option value="{{ slot }}"{% if slot == current_time %} selected{% endif %}>{{ slot }}</option>
+              {% endfor %}
+            </select>
             {% for e in form.class_time.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
           </div>
         </div>

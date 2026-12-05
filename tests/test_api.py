@@ -248,3 +248,42 @@ def test_api_update_class_replaces_exercises(logged_in_client, coach_user):
     # 沒有帶 exercises 欄位時不應清空既有菜單
     resp = logged_in_client.put(f"/api/classes/{record['record_id']}", json={"notes": "更新備註"})
     assert [e["name"] for e in resp.get_json()["exercises"]] == ["壺鈴深蹲"]
+
+
+def _api_student_with_class(client, coach_user, class_time="10:00"):
+    student_id = client.post("/api/students", json={"name": "王小明"}).get_json()["student_id"]
+    client.post(
+        f"/api/students/{student_id}/purchases",
+        json={"purchase_date": "2026-01-01", "quantity": 10},
+    )
+    resp = client.post(
+        f"/api/students/{student_id}/classes",
+        json={"class_date": "2026-01-05", "class_time": class_time, "coach_id": coach_user.id},
+    )
+    return student_id, resp
+
+
+def test_api_create_class_rejects_time_not_on_15_minute_step(logged_in_client, coach_user):
+    for bad in ("10:07", "10:50", "10:15:30"):
+        _, resp = _api_student_with_class(logged_in_client, coach_user, class_time=bad)
+        assert resp.status_code == 400, bad
+        assert resp.get_json()["field"] == "class_time"
+
+
+def test_api_create_class_accepts_15_minute_step(logged_in_client, coach_user):
+    for ok in ("00:00", "10:15", "10:30:00", "23:45"):
+        _, resp = _api_student_with_class(logged_in_client, coach_user, class_time=ok)
+        assert resp.status_code == 201, ok
+
+
+def test_api_update_class_rejects_time_not_on_15_minute_step(logged_in_client, coach_user):
+    _, resp = _api_student_with_class(logged_in_client, coach_user)
+    class_id = resp.get_json()["record_id"]
+
+    resp = logged_in_client.patch(f"/api/classes/{class_id}", json={"class_time": "11:20"})
+    assert resp.status_code == 400
+    assert resp.get_json()["field"] == "class_time"
+
+    resp = logged_in_client.patch(f"/api/classes/{class_id}", json={"class_time": "11:45"})
+    assert resp.status_code == 200
+    assert resp.get_json()["class_time"] == "11:45:00"

@@ -63,6 +63,60 @@ def test_coach_required(logged_in_client, db):
     assert "請選擇上課教練" in resp.get_data(as_text=True)
 
 
+def test_new_class_time_picker_uses_15_minute_slots(logged_in_client, db):
+    student = _student_with_quota(logged_in_client, db)
+    html = logged_in_client.get(f"/students/{student.id}/classes/new").get_data(as_text=True)
+    assert '<select id="class_time" name="class_time">' in html
+    for slot in ("00:00", "10:15", "10:30", "10:45", "23:45"):
+        assert f'<option value="{slot}">' in html
+    assert '<option value="10:01">' not in html
+    assert '<option value="10:05">' not in html
+
+
+def test_edit_class_keeps_existing_non_15_minute_time_selected(logged_in_client, db):
+    """舊資料(15 分鐘規則上線前建立)可能不是整點，編輯頁仍要選好原值，且未更動時間可照常儲存。"""
+    from datetime import date, time
+
+    from app.models import ClassRecord
+
+    student = _student_with_quota(logged_in_client, db)
+    coach = _ensure_coach(db)
+    record = ClassRecord(
+        student_id=student.id, class_date=date(2026, 1, 5), class_time=time(10, 7), coach_id=coach.id
+    )
+    db.session.add(record)
+    db.session.commit()
+
+    resp = logged_in_client.get(f"/classes/{record.id}/edit")
+    html = resp.get_data(as_text=True)
+    assert '<option value="10:07" selected>' in html
+
+    logged_in_client.post(
+        f"/classes/{record.id}/edit",
+        data={
+            "class_date": "2026-01-06",
+            "class_time": "10:07",
+            "coach_id": str(coach.id),
+            "notes": "只改日期",
+            "csrf_token": get_csrf_token(html),
+        },
+        follow_redirects=True,
+    )
+    db.session.refresh(record)
+    assert record.class_date == date(2026, 1, 6)
+    assert record.class_time == time(10, 7)
+
+
+def test_add_class_rejects_time_not_on_15_minute_step(logged_in_client, db):
+    student = _student_with_quota(logged_in_client, db)
+    resp = add_class(logged_in_client, db, student.id, class_time="10:07")
+    assert "到課時間需以 15 分鐘為單位" in resp.get_data(as_text=True)
+
+    from app.models import ClassRecord
+
+    assert ClassRecord.query.filter_by(student_id=student.id).count() == 0
+
+
 def test_create_class_record_updates_attended_count(logged_in_client, db):
     student = _student_with_quota(logged_in_client, db)
 

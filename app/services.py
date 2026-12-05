@@ -670,6 +670,18 @@ def _validate_coach(coach_id):
     return coach
 
 
+CLASS_TIME_STEP_MINUTES = 15
+
+
+def _validate_class_time(value):
+    """到課時間需為 15 分鐘整點(REQ-058)，HTML 表單與 /api JSON 端點共用。"""
+    if value.minute % CLASS_TIME_STEP_MINUTES or value.second or value.microsecond:
+        raise ValidationError(
+            f"到課時間需以 {CLASS_TIME_STEP_MINUTES} 分鐘為單位(例如 10:00、10:15、10:30、10:45)",
+            field="class_time",
+        )
+
+
 def create_class_record(student, data):
     if student.remaining <= 0:
         raise ValidationError("已無上課堂數，請確認", field="remaining")
@@ -677,6 +689,7 @@ def create_class_record(student, data):
         raise ValidationError("到課日期為必填", field="class_date")
     if not data.get("class_time"):
         raise ValidationError("到課時間為必填", field="class_time")
+    _validate_class_time(data["class_time"])
     coach = _validate_coach(data.get("coach_id"))
     exercises = _build_class_exercises(data.get("exercises") or [])
 
@@ -701,6 +714,9 @@ def update_class_record(record, data):
     if "class_time" in data:
         if not data["class_time"]:
             raise ValidationError("到課時間為必填", field="class_time")
+        # 既有紀錄的時間若不是 15 分鐘整點，未更動時照常儲存，避免舊資料無法編輯
+        if data["class_time"] != record.class_time:
+            _validate_class_time(data["class_time"])
         record.class_time = data["class_time"]
     if "coach_id" in data:
         record.coach_id = _validate_coach(data["coach_id"]).id
